@@ -232,6 +232,42 @@ enum AppointmentMultiCoachType {
   ANY_COACH_AVAILABLE
 }
 
+type AppointmentReport {
+  """Every week/month of the range, including empty ones"""
+  periods: [AppointmentReportPeriod!]!
+  totals: AppointmentReportPeriod!
+}
+
+"""
+Appointment metrics of the appointments scheduled in a period. Each
+appointment is counted once per metric, whatever its number of members.
+"""
+type AppointmentReportPeriod {
+  startDate: Date!
+
+  """Inclusive, clipped to the report range"""
+  endDate: Date!
+  appointments: Int!
+  completed: Int!
+  memberNoShows: Int!
+  coachNoShows: Int!
+
+  """Cancelled in the system or marked as canceled by the coach"""
+  cancellations: Int!
+
+  """
+  Cancellations made less than lateCancellationHours before the start. Only
+  known for system cancellations: manual 'Canceled by' marks don't record when
+  the cancellation happened.
+  """
+  lateCancellations: Int!
+
+  """
+  Appointments moved away from a slot in this period, or marked as rescheduled by the coach
+  """
+  reschedules: Int!
+}
+
 type AppointmentsInDate {
   date: Date!
   appointments: [Appointment!]!
@@ -822,6 +858,42 @@ input CoachFiltersInput {
   isAccountLocked: Boolean
 }
 
+input CoachingReportFilter {
+  startDate: Date!
+
+  """Inclusive"""
+  endDate: Date!
+
+  """IANA timezone of the dates and of the week/month boundaries"""
+  timezone: String = "UTC"
+  groupBy: ReportPeriod = WEEK
+
+  """Only these coaches (and their members). All when omitted"""
+  coachIds: [ID!]
+}
+
+"""
+Coaching reports for the filter's range and coaches. Each field is a
+report computed only when requested; new report types are new fields.
+"""
+type CoachingReports {
+  appointments(lateCancellationHours: Int = 24): AppointmentReport!
+  coaches(
+    """A member is active if they logged in within these days"""
+    activeDays: Int = 30
+  ): [CoachMembersReport!]!
+
+  """Current members of one coach, most recently assigned first"""
+  coachMembers(coachId: ID!, activeDays: Int = 30, offset: Int = 0, limit: Int = 50): CoachReportMemberPage!
+  programTenure: [ProgramTenure!]!
+
+  """Newest first"""
+  programChanges(offset: Int = 0, limit: Int = 50): ProgramChangePage!
+
+  """Newest first"""
+  subscriptionChanges(offset: Int = 0, limit: Int = 50): SubscriptionChangePage!
+}
+
 input CoachMakeAdminInput {
   id: ID!
 
@@ -835,6 +907,42 @@ type CoachMakeAdminPayload {
   success: Boolean!
   message: String!
   clientMutationId: String
+}
+
+type CoachMembersReport {
+  coach: Coach!
+
+  """Currently assigned"""
+  members: Int!
+
+  """
+  Currently assigned members who logged in within activeDays before the end of the range
+  """
+  activeMembers: Int!
+
+  """Current members plus any member ever assigned before"""
+  allTimeMembers: Int!
+
+  """Assignments made within the range"""
+  assignedMembers: Int!
+
+  """Unassignments made within the range"""
+  unassignedMembers: Int!
+}
+
+type CoachReportMember {
+  memberId: ID!
+  member: Member
+
+  """Null for assignments made before they were logged"""
+  assignedAt: DateTime
+  lastLogin: DateTime
+  isActive: Boolean!
+}
+
+type CoachReportMemberPage {
+  totalCount: Int!
+  items: [CoachReportMember!]!
 }
 
 input CoachResetPasswordExpiredInput {
@@ -3106,6 +3214,21 @@ type Program {
   restrictions: [Restriction]!
 }
 
+type ProgramChange {
+  date: DateTime!
+  memberId: ID!
+  member: Member
+  program: ReportReference!
+
+  """Null for a member's first program"""
+  previousProgram: ReportReference
+}
+
+type ProgramChangePage {
+  totalCount: Int!
+  items: [ProgramChange!]!
+}
+
 type ProgramConnection {
   """Pagination data for this connection."""
   pageInfo: PageInfo!
@@ -3125,6 +3248,21 @@ type ProgramEdge {
 
 input ProgramFilterInput {
   isActive: Boolean
+}
+
+"""
+Time in a program of the member stints overlapping the range. Ongoing
+stints count up to now.
+"""
+type ProgramTenure {
+  program: ReportReference!
+  members: Int!
+  stints: Int!
+  averageDays: Float!
+  completedStints: Int!
+
+  """Average of the stints that ended (members who left)"""
+  averageCompletedDays: Float
 }
 
 type Protocol implements Node {
@@ -3168,6 +3306,9 @@ enum ProtocolGroup {
 """Root GraphQL query type"""
 type Query {
   me: Coach
+
+  """Coaching reports (coach admins and report viewers)"""
+  coachingReports(filter: CoachingReportFilter!): CoachingReports
   sectionsConfig: UISections!
   coach(
     """The ID of the object"""
@@ -3355,6 +3496,18 @@ type RemoveUserFromJourney {
 input RemoveUserFromJourneyInput {
   profile: ID!
   journey: ID!
+}
+
+"""How coaching reports group their metrics over time"""
+enum ReportPeriod {
+  WEEK
+  MONTH
+}
+
+"""A program or subscription referenced by a report"""
+type ReportReference {
+  id: ID!
+  name: String
 }
 
 input RequestCoachResetPasswordInput {
@@ -3756,6 +3909,28 @@ enum SubscriptionBillingPeriod {
   ONCE
   TRI_MONTH
   YEAR
+}
+
+type SubscriptionChange {
+  date: DateTime!
+  changeType: SubscriptionChangeType!
+  memberId: ID!
+  member: Member
+  subscription: ReportReference!
+
+  """Set on STARTED when it replaced another one"""
+  previousSubscription: ReportReference
+}
+
+type SubscriptionChangePage {
+  totalCount: Int!
+  items: [SubscriptionChange!]!
+}
+
+enum SubscriptionChangeType {
+  STARTED
+  CANCELLED
+  EXPIRED
 }
 
 type SubscriptionConnection {
