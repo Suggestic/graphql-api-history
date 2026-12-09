@@ -3101,11 +3101,6 @@ type EmailCustomFields implements Node {
   appointmentCanceledSubject: String
   appointmentCanceledHtml: String
   appointmentCanceledText: String
-
-  """
-  Brand shown as the sender and in the sign-in code email (e.g. Prolon). Defaults to the partner name.
-  """
-  senderName: String!
   magicLinkSubject: String
   magicLinkHtml: String
   magicLinkText: String
